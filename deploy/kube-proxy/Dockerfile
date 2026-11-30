@@ -3,6 +3,7 @@ ARG GOLANG_VERSION=1.27-alpine
 ARG DISTROLESS_IMAGE=gcr.io/distroless/static
 ARG DISTROLESS_VERSION=nonroot
 
+# The Kubernetes API proxy of the agent.
 FROM --platform=$BUILDPLATFORM ${GOLANG_IMAGE}:${GOLANG_VERSION} AS builder
 
 ENV GOTOOLCHAIN=local
