@@ -18,7 +18,8 @@ This project follows
 
 ## Code review
 
-All submissions, including from project members, require review through GitHub pull requests.
+All submissions, including from project members, require review through GitHub pull requests. Each
+pull request names the issue it resolves, with `Fixes #N` or `Refs #N` in the description.
 Nobody merges by hand: the GitHub merge queue squash-merges a pull request once a reviewer's `lgtm`
 and an `OWNERS` approver's `approved` are both on it and the required checks are green.
 [`docs/pull-request-workflow.md`](docs/pull-request-workflow.md#how-a-change-merges) has the
