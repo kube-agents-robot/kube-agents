@@ -47,6 +47,9 @@ human contributors and AI coding agents:
 - [`docs/designs/live-test-lease.md`](docs/designs/live-test-lease.md) is the lease to take before
   mutating an installation your team shares.
 
+Run `make docs-check` before pushing a documentation change;
+[`AGENTS.md`](AGENTS.md#documentation-guidelines) lists what it covers.
+
 ## Where to file issues
 
 Bug reports, feature requests, and questions:
