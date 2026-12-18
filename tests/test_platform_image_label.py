@@ -12,8 +12,9 @@ lines joined) and hold:
 - `platform` declares `org.opencontainers.image.title="platform-agent"` once,
   after `USER 10000:10000` and before `ENV KUBE_AGENTS_VERSION=...` (so the
   static metadata instruction stays cached above the per-commit ENV);
-- no other stage declares `org.opencontainers.image.title`, and no other
-  shipped stage inherits from `platform`.
+- no other stage declares `org.opencontainers.image.title`, and no stage
+  outside the allowlisted test-only descendants (`entrypoint-gate-test`)
+  inherits from `platform`.
 
 Each check also runs against a mutated copy of the Dockerfile that breaks it,
 so a parser that matches nothing cannot pass.
@@ -31,7 +32,7 @@ from test_agent_image_npm_layers import _stages
 _DOCKERFILE = Path(__file__).resolve().parents[1] / "deploy" / "docker" / "Dockerfile"
 
 _PLATFORM_STAGE = "platform"
-_OTHER_SHIPPED_STAGES = ("agent-base", "proxy-tools", "credential-proxy")
+_ALLOWED_PLATFORM_DESCENDANTS = frozenset({"entrypoint-gate-test"})
 _TITLE_KEY = "org.opencontainers.image.title"
 _TITLE_VALUE = "platform-agent"
 _EXPECTED_LABEL = f'LABEL {_TITLE_KEY}="{_TITLE_VALUE}"'
@@ -123,13 +124,11 @@ def problems(text: str) -> list[str]:
             for key, _ in _label_pairs(instruction):
                 if key == _TITLE_KEY:
                     found.append(f"non-platform stage {stage_name!r} declares {_TITLE_KEY}")
-
-    for shipped in _OTHER_SHIPPED_STAGES:
-        if shipped not in stages:
-            found.append(f"expected shipped stage {shipped!r} not found in Dockerfile")
-            continue
-        if _PLATFORM_STAGE in _ancestors(stages, shipped):
-            found.append(f"shipped stage {shipped!r} inherits from {_PLATFORM_STAGE!r}")
+        if (
+            stage_name not in _ALLOWED_PLATFORM_DESCENDANTS
+            and _PLATFORM_STAGE in _ancestors(stages, stage_name)
+        ):
+            found.append(f"stage {stage_name!r} inherits from {_PLATFORM_STAGE!r}")
 
     return found
 
@@ -184,7 +183,7 @@ class PlatformImageLabelTest(unittest.TestCase):
             f"expected duplicate-stage problem, got {found!r}",
         )
 
-    def test_shipped_stage_inheriting_platform_is_caught(self) -> None:
+    def test_stage_inheriting_platform_is_caught(self) -> None:
         target = "FROM proxy-tools AS credential-proxy\n"
         self.assertIn(target, self.dockerfile)
         mutated = self.dockerfile.replace(target, "FROM platform AS credential-proxy\n", 1)
@@ -192,6 +191,14 @@ class PlatformImageLabelTest(unittest.TestCase):
         self.assertTrue(
             any("inherits from" in item for item in found),
             f"expected inheritance problem, got {found!r}",
+        )
+
+    def test_new_stage_inheriting_platform_is_caught(self) -> None:
+        mutated = self.dockerfile + "\nFROM platform AS unexpected-image\n"
+        found = problems(mutated)
+        self.assertTrue(
+            any("unexpected-image" in item and "inherits from" in item for item in found),
+            f"expected inheritance problem for new stage, got {found!r}",
         )
 
 
