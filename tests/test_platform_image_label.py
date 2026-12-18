@@ -19,49 +19,18 @@ import shlex
 import unittest
 from pathlib import Path
 
+from test_agent_image_npm_layers import _stages
+
 _DOCKERFILE = Path(__file__).resolve().parents[1] / "deploy" / "docker" / "Dockerfile"
 _PLATFORM_STAGE = "platform"
 _LABEL_NAME = "org.opencontainers.image.title"
 _LABEL_VALUE = "platform-agent"
-_COMMENT_PREFIX = "#"
-_LINE_CONTINUATION = "\\"
 _LABEL_ASSIGNMENT = "="
 _LEGACY_LABEL_MIN_TOKENS = 2
-_FROM_RE = re.compile(r"^FROM\s", re.IGNORECASE)
-_FROM_AS_RE = re.compile(r"^FROM\s+.*\s+AS\s+(\S+)$", re.IGNORECASE)
 _LABEL_RE = re.compile(r"^LABEL\s+(.*)$", re.IGNORECASE)
-
-
-def _instructions(text: str) -> list[str]:
-    """Return Dockerfile instructions with comments dropped and continuations joined."""
-    out: list[str] = []
-    current = ""
-    for raw in text.splitlines():
-        line = raw.strip()
-        if line.startswith(_COMMENT_PREFIX) or (not current and not line):
-            continue
-        if line.endswith(_LINE_CONTINUATION):
-            current += line[:-1] + " "
-            continue
-        out.append(current + line)
-        current = ""
-    if current:
-        out.append(current)
-    return out
-
-
-def _stages(text: str) -> dict[str, list[str]]:
-    """Group parsed Dockerfile instructions by stage name."""
-    stages: dict[str, list[str]] = {}
-    name = ""
-    for instruction in _instructions(text):
-        if _FROM_RE.match(instruction):
-            match = _FROM_AS_RE.match(instruction)
-            name = match.group(1) if match else f"<unnamed {len(stages)}>"
-            stages[name] = [instruction]
-        elif name:
-            stages[name].append(instruction)
-    return stages
+_TITLE_ASSIGNMENT_RE = re.compile(
+    rf"{re.escape(_LABEL_NAME)}=(?:\"{re.escape(_LABEL_VALUE)}\"|{re.escape(_LABEL_VALUE)})(?=\s|$|\\)"
+)
 
 
 def _stage_labels(instructions: list[str]) -> dict[str, str]:
@@ -110,17 +79,16 @@ class PlatformImageLabelTest(unittest.TestCase):
 
     def test_missing_label_is_reported(self) -> None:
         text = _DOCKERFILE.read_text(encoding="utf-8")
-        expected_line = f'LABEL {_LABEL_NAME}="{_LABEL_VALUE}"\n'
-        self.assertIn(expected_line, text)
-        without_label = text.replace(expected_line, "", 1)
+        without_label, count = _TITLE_ASSIGNMENT_RE.subn("", text)
+        self.assertGreaterEqual(count, 1)
         self.assertTrue(check_platform_title_label(without_label))
 
     def test_wrong_value_is_reported(self) -> None:
         text = _DOCKERFILE.read_text(encoding="utf-8")
-        expected_line = f'LABEL {_LABEL_NAME}="{_LABEL_VALUE}"'
-        wrong_line = f'LABEL {_LABEL_NAME}="other-image"'
-        self.assertIn(expected_line, text)
-        with_wrong_value = text.replace(expected_line, wrong_line, 1)
+        with_wrong_value, count = _TITLE_ASSIGNMENT_RE.subn(
+            f'{_LABEL_NAME}="other-image"', text
+        )
+        self.assertGreaterEqual(count, 1)
         self.assertTrue(check_platform_title_label(with_wrong_value))
 
     def test_label_in_other_stage_does_not_satisfy_platform(self) -> None:
