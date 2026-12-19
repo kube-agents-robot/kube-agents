@@ -1453,5 +1453,26 @@ class HermesCliPatchesShipWorldReadableTest(unittest.TestCase):
             )
 
 
+class PlatformImageLabelsContractTest(unittest.TestCase):
+    """The platform agent image carries the standard OCI title label."""
+
+    def test_the_platform_stage_declares_the_oci_title_label(self):
+        stage = platform_stage(DOCKERFILE.read_text())
+        labels = {}
+        for keyword, argument in keyed_instructions(stage):
+            if keyword != "LABEL":
+                continue
+            for token in shlex.split(argument):
+                if "=" in token:
+                    key, value = token.split("=", 1)
+                    labels[key] = value
+        self.assertEqual(
+            labels.get("org.opencontainers.image.title"),
+            "platform-agent",
+            "the platform stage must declare "
+            'LABEL org.opencontainers.image.title="platform-agent"',
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
