@@ -36,6 +36,7 @@ _EXPECTED_LABEL = f'LABEL {_TITLE_KEY}="platform-agent"'
 _USER_LINE = "USER 10000:10000"
 _VERSION_ARG = "ARG KUBE_AGENTS_VERSION"
 _VERSION_ENV = "ENV KUBE_AGENTS_VERSION=${KUBE_AGENTS_VERSION}"
+_LABEL_RE = re.compile(r"LABEL\s", re.IGNORECASE)
 _TITLE_KEY_RE = re.compile(rf"\b{re.escape(_TITLE_KEY)}\b")
 
 
@@ -50,7 +51,7 @@ def problems(text: str) -> list[str]:
     title_indices = [
         idx
         for idx, inst in enumerate(instructions)
-        if inst.startswith("LABEL ") and _TITLE_KEY_RE.search(inst)
+        if _LABEL_RE.match(inst) and _TITLE_KEY_RE.search(inst)
     ]
     exact_indices = [idx for idx, inst in enumerate(instructions) if inst == _EXPECTED_LABEL]
 
@@ -102,13 +103,19 @@ class AgentImageOciTitleTest(unittest.TestCase):
         )
 
     def test_conflicting_title_label_is_caught(self) -> None:
-        self._caught(
-            self._changed(
-                f"{_EXPECTED_LABEL}\n",
-                f'{_EXPECTED_LABEL}\nLABEL {_TITLE_KEY}="other"\n',
-            ),
-            f"has a conflicting {_TITLE_KEY} label",
-        )
+        for extra in (
+            f'LABEL {_TITLE_KEY}="other"',
+            f'label {_TITLE_KEY}="other"',
+            f'LABEL\t{_TITLE_KEY}="other"',
+        ):
+            with self.subTest(extra=extra):
+                self._caught(
+                    self._changed(
+                        f"{_EXPECTED_LABEL}\n",
+                        f"{_EXPECTED_LABEL}\n{extra}\n",
+                    ),
+                    f"has a conflicting {_TITLE_KEY} label",
+                )
 
     def test_label_after_version_env_is_caught(self) -> None:
         moved = self._changed(f"{_EXPECTED_LABEL}\n", "")
@@ -121,7 +128,12 @@ class AgentImageOciTitleTest(unittest.TestCase):
         self._caught(moved, f"does not place {_EXPECTED_LABEL} before {_VERSION_ARG}")
 
     def test_label_before_user_is_caught(self) -> None:
-        moved = self._changed(f"{_USER_LINE}\n\n{_EXPECTED_LABEL}\n", f"{_EXPECTED_LABEL}\n\n{_USER_LINE}\n")
+        moved = self._changed(f"{_EXPECTED_LABEL}\n", "")
+        moved = moved.replace(
+            f"{_USER_LINE}\n",
+            f"{_EXPECTED_LABEL}\n{_USER_LINE}\n",
+            1,
+        )
         self._caught(moved, f"does not place {_EXPECTED_LABEL} after {_USER_LINE}")
 
 
