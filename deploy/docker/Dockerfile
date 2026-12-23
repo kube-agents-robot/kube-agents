@@ -3770,9 +3770,8 @@ assert not _auto_title_enabled(), '%s leaves Hermes auto-titling enabled, riskin
       rm -rf "${scratch}"; \
     done
 
-USER 10000:10000
-
 LABEL org.opencontainers.image.title="platform-agent"
+USER 10000:10000
 
 # The build this image came from, for the `User-Agent` that remote MCP calls
 # carry. Hermes resolves `${KUBE_AGENTS_VERSION}` in an `mcp_servers` entry's
