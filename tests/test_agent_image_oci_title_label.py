@@ -25,9 +25,22 @@ from test_agent_image_npm_layers import _stages
 DOCKERFILE_PATH = Path(__file__).resolve().parents[1] / "deploy" / "docker" / "Dockerfile"
 PLATFORM_STAGE = "platform"
 LABEL_PREFIX_RE = re.compile(r"^LABEL\s+", re.IGNORECASE)
+DOUBLE_QUOTE = '"'
 OCI_TITLE_LABEL_KEY = "org.opencontainers.image.title"
 OCI_TITLE_LABEL_VALUE = "platform-agent"
 EXPECTED_LABEL_LINE = f'LABEL {OCI_TITLE_LABEL_KEY}="{OCI_TITLE_LABEL_VALUE}"\n'
+
+
+def _parse_label_tokens(body: str) -> list[str]:
+    """Tokenize a Dockerfile LABEL body using double-quote-only quoting.
+
+    Docker/BuildKit treats single quotes as literal characters in LABEL values,
+    not as quote delimiters.
+    """
+    lexer = shlex.shlex(body, posix=True)
+    lexer.quotes = DOUBLE_QUOTE
+    lexer.whitespace_split = True
+    return list(lexer)
 
 
 def _stage_labels(instructions: list[str]) -> dict[str, str]:
@@ -36,7 +49,15 @@ def _stage_labels(instructions: list[str]) -> dict[str, str]:
         match = LABEL_PREFIX_RE.match(instruction)
         if not match:
             continue
-        for token in shlex.split(instruction[match.end() :]):
+        body = instruction[match.end() :].strip()
+        tokens = _parse_label_tokens(body)
+        if not tokens:
+            continue
+        if "=" not in tokens[0]:
+            # Legacy two-argument form: `LABEL <key> <value>`
+            labels[tokens[0]] = " ".join(tokens[1:])
+            continue
+        for token in tokens:
             if "=" in token:
                 key, value = token.split("=", 1)
                 labels[key] = value
@@ -84,6 +105,34 @@ class AgentImageOciTitleLabelTest(unittest.TestCase):
         changed = self._changed(
             EXPECTED_LABEL_LINE,
             f'LABEL {OCI_TITLE_LABEL_KEY}="wrong-agent"\n',
+        )
+        found = problems(changed)
+        self.assertEqual(
+            [
+                f"{PLATFORM_STAGE} stage label {OCI_TITLE_LABEL_KEY!r} is "
+                f"'wrong-agent', expected {OCI_TITLE_LABEL_VALUE!r}"
+            ],
+            found,
+        )
+
+    def test_single_quoted_oci_title_label_is_caught(self) -> None:
+        changed = self._changed(
+            EXPECTED_LABEL_LINE,
+            f"LABEL {OCI_TITLE_LABEL_KEY}='{OCI_TITLE_LABEL_VALUE}'\n",
+        )
+        found = problems(changed)
+        self.assertEqual(
+            [
+                f"{PLATFORM_STAGE} stage label {OCI_TITLE_LABEL_KEY!r} is "
+                f"\"'{OCI_TITLE_LABEL_VALUE}'\", expected {OCI_TITLE_LABEL_VALUE!r}"
+            ],
+            found,
+        )
+
+    def test_legacy_two_arg_label_override_is_caught(self) -> None:
+        changed = self._changed(
+            EXPECTED_LABEL_LINE,
+            f"{EXPECTED_LABEL_LINE}LABEL {OCI_TITLE_LABEL_KEY} wrong-agent\n",
         )
         found = problems(changed)
         self.assertEqual(
